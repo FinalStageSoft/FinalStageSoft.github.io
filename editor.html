@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FSSW HP編集ツール</title>
+<style>
+:root{color-scheme:light dark}
+body{font-family:sans-serif;max-width:44rem;margin:0 auto;padding:1rem;line-height:1.6}
+.bar{position:sticky;top:0;background:Canvas;padding:.6rem 0;border-bottom:1px solid GrayText;display:flex;gap:.8rem;flex-wrap:wrap}
+fieldset{margin:.7rem 0;border:1px solid GrayText}
+legend{font-weight:700}
+label{display:block;margin:.4rem 0;font-size:.9rem}
+input[type=text],textarea{width:100%;box-sizing:border-box;font:inherit;padding:.3rem}
+button{font:inherit;padding:.2rem .8rem;margin-right:.3rem}
+</style>
+</head>
+<body>
+<div class="bar">
+  <label>今の data.json を読み込む <input type="file" id="open" accept=".json"></label>
+  <button id="save">data.json を保存</button>
+</div>
+<div id="form"></div>
+<script>
+const LABEL = {hero:'ヘッダー',title:'タイトル',sub:'サブタイトル',image:'画像（images/○○.jpg かURL）',welcome:'あいさつ',head:'見出し',text:'本文',
+  news:'ニュース',about:'サークル紹介',footer:'フッター',updates:'更新履歴',date:'日付',link:'リンクURL',linkLabel:'リンクの名前',
+  contents:'作品リスト',note:'説明',items:'作品',desc:'説明',url:'URL',articles:'記事',body:'本文',images:'ギャラリー画像',caption:'キャプション',
+  games:'ゲーム紹介',tagline:'ひとこと',story:'ストーリー',version:'バージョン',urlLabel:'リンクの文字',menu:'メニュー',en:'英語名',
+  target:'移動先（games / updates / articles / gallery / about）',splash:'入口ページ',on:'表示する'};
+// 「追加」を押したときのひな形
+const NEW = {
+  updates:{date:'',text:'',link:'',linkLabel:''},
+  contents:{head:'',note:'',items:[]},
+  items:{title:'',desc:'',url:''},
+  articles:{date:'',title:'',image:'',body:''},
+  images:{url:'',caption:''},
+  games:{id:'',title:'',tagline:'',story:'',image:'',desc:'',version:'',url:'',urlLabel:'遊ぶ'},
+  menu:{title:'',en:'',desc:'',target:'games'}
+};
+const game = (id,title,tagline,desc) => ({...NEW.games,id,title,tagline,desc});
+const menu = (title,en,desc,target) => ({title,en,desc,target});
+let data = {
+  hero:{title:'FinalStage',sub:'FinalStageSoftWare',image:''},
+  welcome:{head:'ようこそ',text:'ゲームとソフトを作る個人ブランドです。'},
+  news:{head:'News',text:''}, about:{text:''}, footer:'© 2026 FinalStageSoftWare',
+  updates:[], contents:[], articles:[], images:[],
+  games:[game('namino-breaker','NaminoBreaker','ナミノシリーズ　ウェーブシューティング','波を撃ち抜くウェーブシューティングです。'),
+         game('namino-kakera','ナミノカケラ','ナミノシリーズ　RPG','準備中のRPGです。')],
+  menu:[menu('更新履歴','History','更新のこと','updates'),menu('ゲーム','Games','ゲームのこと','games'),
+        menu('記事','Blog','日記のこと','articles'),menu('サークル紹介','About','FinalStageのこと','about')],
+  splash:{on:true,link:'ようこそ',text:'入場するには「ようこそ」をクリックしてください。'}
+};
+let dirty = false;
+const el = (tag, parent, text) => {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  parent.appendChild(e);
+  return e;
+};
+function field(box, obj, key, name) {
+  const v = obj[key];
+  if (Array.isArray(v)) {
+    const fs = el('fieldset', box); el('legend', fs, name);
+    v.forEach((item, i) => {
+      const card = el('fieldset', fs);
+      for (const k in item) if (k !== 'id') field(card, item, k, LABEL[k] || k);
+      const btn = (t, fn) => el('button', card, t).onclick = () => { fn(); dirty = true; draw(); };
+      btn('↑', () => { if (i) [v[i-1], v[i]] = [v[i], v[i-1]]; });
+      btn('削除', () => v.splice(i, 1));
+    });
+    el('button', fs, '＋ 追加').onclick = () => {
+      const n = structuredClone(NEW[key]);
+      if (key === 'games') n.id = 'g' + Date.now().toString(36);
+      v.push(n); dirty = true; draw();
+    };
+  } else if (v && typeof v === 'object') {
+    const fs = el('fieldset', box); el('legend', fs, name);
+    for (const k in v) field(fs, v, k, LABEL[k] || k);
+  } else {
+    const label = el('label', box, name);
+    const long = ['text','body','story','desc','footer'].includes(key);
+    const input = el(long ? 'textarea' : 'input', label);
+    if (typeof v === 'boolean') { input.type = 'checkbox'; input.checked = v; }
+    else { if (!long) input.type = 'text'; else input.rows = 3; input.value = v; }
+    input.oninput = () => { obj[key] = typeof v === 'boolean' ? input.checked : input.value; dirty = true; };
+  }
+}
+function draw() {
+  const y = scrollY, form = document.getElementById('form');
+  form.textContent = '';
+  for (const k in data) if (k !== 'layout') field(form, data, k, LABEL[k] || k);
+  scrollTo(0, y);
+}
+document.getElementById('open').onchange = async e => {
+  try { Object.assign(data, JSON.parse(await e.target.files[0].text())); draw(); }
+  catch { alert('読み込めませんでした。data.json を選んでください。'); }
+};
+document.getElementById('save').onclick = () => {
+  const a = el('a', document.body);
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:'application/json'}));
+  a.download = 'data.json';
+  a.click(); a.remove(); dirty = false;
+};
+addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+draw();
+</script>
+</body>
+</html>
